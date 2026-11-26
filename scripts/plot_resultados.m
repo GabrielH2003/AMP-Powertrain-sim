@@ -21,8 +21,8 @@ k = 1:20:numel(t);
 t = t(k); v = v(k); Te = Te(k); Tr = Tr(k); rpm = rpm(k);
 Idm = Idm(k); Iqm = Iqm(k); Idr = Idr(k); Vm = Vm(k);
 
-V_ref_fw = 168*0.95/sqrt(3)*0.95;          % field-weakening voltage reference
-iK  = find(t > 0.5 & Vm >= V_ref_fw, 1);   % FW knee
+i0  = find(t > 0.5, 1);
+iK  = find(t > 0.5 & Idr < 0.99*Idr(i0), 1);   % field weakening starts: Id reference leaves Imag
 tK  = t(iK);
 x   = cumtrapz(t, v/3.6);
 i60 = find(v >= 60, 1);  i75 = find(x >= 75, 1);
@@ -44,7 +44,7 @@ ylabel('Vehicle speed (km/h)'); xlim([0 t(end)])
 ax2 = nexttile; hold on; grid on; box off
 plot(t, Tr, '--', 'Color', c3, 'LineWidth', 1.2)
 plot(t, Te, 'Color', c2, 'LineWidth', 1.6)
-xline(tK, ':', sprintf('voltage limit reached, %.0f rpm', rpm(iK)), 'Color', c4, ...
+xline(tK, ':', sprintf('field weakening starts, %.0f rpm', rpm(iK)), 'Color', c4, ...
       'LabelVerticalAlignment', 'bottom', 'FontSize', 9)
 ylabel('Motor torque (N·m)'); legend({'request','electromagnetic'}, 'Location','southwest','Box','off')
 xlim([0 t(end)])
@@ -68,7 +68,7 @@ f = figure('Color','w','Position',[100 100 900 520],'Visible','off'); hold on; g
 plot(rpm(full), Te(full), 'Color', c2, 'LineWidth', 2)
 plot(ds_rpm, ds_T, 'o--', 'Color', c3, 'MarkerFaceColor', 'w')
 plot(ds_rpm*esc, ds_T, 's-', 'Color', c1, 'MarkerFaceColor', c1)
-xline(rpm(iK), ':', sprintf('model knee %.0f rpm', rpm(iK)), 'Color', c4, 'LabelVerticalAlignment','bottom')
+xline(rpm(iK), ':', sprintf('field weakening starts, %.0f rpm', rpm(iK)), 'Color', c4, 'LabelVerticalAlignment','bottom')
 xlabel('Motor speed (rpm)'); ylabel('Torque (N·m)'); ylim([0 105])
 legend({'model, full throttle (168 V)', 'datasheet peak curve (144 V)', 'datasheet scaled to 168 V'}, ...
        'Location', 'southwest', 'Box', 'off')

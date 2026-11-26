@@ -57,14 +57,17 @@ the full-throttle simulation shown at the top.
 | Slip at 35 N·m | 3.0–3.3 Hz | 2.92 Hz |
 | Peak torque | 94 N·m at 240 A RMS | 93.9 N·m at 230.7 A RMS |
 | Slip at 94 N·m | ≈ 8 Hz | 7.83 Hz |
-| Field-weakening knee at full torque | ≈ 2 970 rpm (2 820 rpm at 144 V, scaled to 168 V) | 2 968 rpm |
+| Torque starts to fall at full throttle | ≈ 2 970 rpm (2 820 rpm at 144 V, scaled to 168 V) | 3 160 rpm (+6 %) |
+| Torque at 3 490 / 4 000 rpm (scaled datasheet points) | 80 / 68 N·m | 85.4 / 72.4 N·m (+6.8 % / +6.5 %) |
 
 ![Torque–speed envelope](docs/img/torque_speed.png)
 
-Below the knee the model sits on the datasheet's 94 N·m line. In deep field weakening it is 5–8 % above
-the datasheet curve scaled to 168 V, for two known reasons: the motor model is magnetically linear (no
-saturation or iron losses), and the speed scaling from the 144 V dyno test to the 168 V pack is an
-approximation.
+The model holds 94 N·m until about 3 160 rpm, 6 % later than the scaled datasheet knee; the field-weakening
+loop starts reducing Id at 3 210 rpm. In field weakening the model runs 6–7 % above the datasheet curve,
+mainly because it regulates the voltage at the inverter's ceiling, without the 5 % margin a real drive keeps
+for its current controllers. The [`develop`](../../tree/develop) branch adds that margin, and its curve
+follows the datasheet within 2 %. The speed scaling from the 144 V dyno test to the 168 V pack is an
+approximation, and the motor model is magnetically linear (no saturation or iron losses).
 
 ### Vehicle
 
