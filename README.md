@@ -48,6 +48,10 @@ answers the questions that drive the design and the setup of that car.
 - **Tyre model 11× faster without changing a single result.** MFeval's limit checks call `warning()` at
   every solver step outside the `.tir` range (low speed, hard braking); silencing those two warnings in
   `InitFcn` took heavy-braking segments from 0.21 to 2.4 simulated s per minute.
+- **Control review found the field weakening regulating at the voltage ceiling** (this branch). The 5 %
+  voltage margin was defined in the parameters but never wired into the diagram, so the current
+  controllers stayed in voltage saturation through all of field weakening. With the margin applied, the
+  torque–speed curve follows the datasheet within 2 % instead of running 6–7 % above it.
 
 **Vehicle, driver and visualisation (this branch)**
 
@@ -94,20 +98,52 @@ the full-throttle simulation above.
 | Slip at 35 N·m | 3.0–3.3 Hz | 2.92 Hz |
 | Peak torque | 94 N·m at 240 A RMS | 93.9 N·m at 230.7 A RMS |
 | Slip at 94 N·m | ≈ 8 Hz | 7.83 Hz |
-| Field-weakening knee at full torque | ≈ 2 970 rpm (2 820 rpm at 144 V, scaled to 168 V) | 2 968 rpm |
+| Torque starts to fall at full throttle | ≈ 2 970 rpm (2 820 rpm at 144 V, scaled to 168 V) | 3 160 rpm (+6 %) |
+| Torque at 3 490 / 4 000 rpm (scaled datasheet points) | 80 / 68 N·m | 81.6 / 67.7 N·m (+2.0 % / −0.5 %) |
 
 ![Torque–speed envelope](docs/img/torque_speed.png)
 
-Below the knee the model sits on the datasheet's 94 N·m line. In deep field weakening it is 5–8 % above
-the datasheet curve scaled to 168 V, for two known reasons: the motor model is magnetically linear (no
-saturation or iron losses), and the speed scaling from the 144 V dyno test to the 168 V pack is an
-approximation.
+Field weakening starts at 3 017 rpm, but the torque holds 94 N·m until about 3 160 rpm because the
+controller keeps raising Iq while Id falls; that is 6 % later than the scaled datasheet knee. From there
+the curve follows the datasheet within 2 %. The speed scaling from the 144 V dyno test to the 168 V pack is
+an approximation, and the motor model is magnetically linear (no saturation or iron losses).
 
 ### Vehicle
 
 With 366 kg (car and driver) and a full pack, the model predicts **0–60 km/h in 5.09 s** and the
 **75 m FSAE acceleration event in 6.77 s**. These numbers depend on parameters that still have to be
 confirmed on track (rolling resistance, rotating inertias, tyre grip); see the [roadmap](#roadmap).
+
+### Control review
+
+The controllers were checked with the method of the power-electronics control course EAS410002 (UFSC):
+loop gain including the 1.5·Ts digital delay, margins of the discretised loop, and separation between
+cascaded loops.
+
+| Item | Result |
+| --- | --- |
+| Current loops (d and q) | Plant 1/(σLs·s + Req); the PI zero cancels the plant pole (Kp = σLs·ωc, Ki = Req·ωc). Exact discrete loop with zero-order hold, one-sample computation delay and forward-Euler integrator: **fc = 197 Hz, phase margin 76.5°, gain margin 16 dB**, fc = fs/40. |
+| Delay compensation | The inverse Park angle is advanced by We·1.5·Ts. |
+| Decoupling | −We·σLs·Iq on the d axis; We·Ls·Id on the q axis (cross term plus back-EMF feed-forward). |
+| Field-weakening loop | Linearised around the simulated operating points: crossover 1.3–1.9 Hz, phase margin 74–78°. The original design assumed 15 Hz, but 87 % of the d-axis gain acts through the rotor flux (τr = 60 ms). Raising its gains 4× changed nothing measurable, so they were kept. |
+| Field-weakening reference | It regulated at the voltage ceiling instead of 95 % of it. Fixed below. |
+
+![Field-weakening margin](docs/img/fw_margin.png)
+
+`tools/add_melhorias_irfoc.m` adds three changes to the longitudinal model, each with an on/off switch in
+the Model Workspace (0 restores the previous behaviour):
+
+- `use_fw_margin`: field weakening regulates the voltage at `Fw_margin · V_lim`, 95 % of the ceiling.
+  The current controllers went from 94 % of the field-weakening time in voltage saturation to none, and the
+  torque–speed curve moved onto the datasheet. The 75 m time went from 6.767 to 6.769 s.
+- `use_fluxo`: a rotor-flux model, i_mr = Idm/(τr·s + 1), replaces Idref in the slip frequency and in
+  Iq = T/(Kt·i_mr), and Idm in the back-EMF feed-forward, which is the textbook IRFOC form.
+- `use_iq_lim_v`: Iq is also limited by the voltage ellipse, so a fast transient cannot drive the current
+  controllers into saturation.
+
+In this full-throttle run the last two made no measurable difference, because the field changes slowly;
+they target fast transients, which have not been tested yet. The full model `pwtsimplificado.slx` still has
+the original controller.
 
 ### Lateral model: internal consistency checks
 
@@ -347,7 +383,7 @@ fazer_replay3d('lap.mp4')                   % or: simulate, convert the pose and
 `gerar_pista_fsae` regenerates the track from its waypoints and checks it against the FSAE autocross
 rules; `gerar_cena_amp226` rebuilds the VRML scene (car, cones, textures, cameras).
 
-**Longitudinal model** (same as `main`)
+**Longitudinal model** (with the control improvements)
 
 ```matlab
 out = sim('pwtsimplificado_longitudinal');   % 12 s full-throttle run, then braking
@@ -358,13 +394,14 @@ plot_resultados(out)
 
 ```
 ├── pwtsimplificado.slx                Full model: 3-DOF chassis, regen, driver, 3D pose
-├── pwtsimplificado_longitudinal.slx   Longitudinal model (same as main)
+├── pwtsimplificado_longitudinal.slx   Longitudinal model with the control improvements
 ├── data/
 │   ├── Avon_9760_Round_2.tir          Tyre coefficients for MFeval
 │   └── pista_amp226.mat               FSAE autocross track (centre line, curvature, cones)
 ├── scripts/
 │   ├── plot_resultados.m              Figures of the longitudinal run
-│   └── plot_volta.m                   Lap map and traces
+│   ├── plot_volta.m                   Lap map and traces
+│   └── comparar_melhorias.m           Before/after figure of the control improvements
 ├── visualization/
 │   ├── gerar_pista_fsae.m             Track generator with FSAE rule checks
 │   ├── gerar_cena_amp226.m            VRML scene (car, cones, textures, cameras)
@@ -377,6 +414,7 @@ plot_resultados(out)
 │   └── replay3d.mat                   Saved pose of the lap
 ├── tools/
 │   ├── add_piloto.m                   Script that added the driver subsystem to the model
+│   ├── add_melhorias_irfoc.m          Script that added the control improvements
 │   └── dump_modelo.m                  Text dump of the model structure
 └── docs/
     └── img/                           Figures and GIFs used in this README
@@ -392,6 +430,8 @@ plot_resultados(out)
   field-weakening knee and is not yet included.
 - **Thermal and inverter limits.** No thermal derating of motor or inverter, and none of the SEVCON's
   internal ramps.
+- **Control improvements in the full model.** Port `add_melhorias_irfoc` to `pwtsimplificado.slx` and
+  test fast transients (torque steps in field weakening, regen on lift-off).
 - **Lateral parameters.** Yaw inertia, brake torque, the regen charge limit and track grip are estimates
   until the track tests.
 - **Roll and pitch** are synthesised from ay and ax by quasi-static gradients for the 3D view; the chassis
